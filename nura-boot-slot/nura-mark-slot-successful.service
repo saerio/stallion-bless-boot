@@ -1,0 +1,12 @@
+[Unit]
+Description=Mark active A/B boot slot successful (Nura bring-up)
+After=local-fs.target
+ConditionPathExists=/etc/nura/allow-mark-boot-successful
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/nura/nura-mark-slot-successful --slot-from-cmdline --backup /var/backups/nura-boot-slot.bin
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

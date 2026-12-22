@@ -1,0 +1,26 @@
+# Maintainer: saerio <nura@sande.ch>
+pkgname=nura-boot-slot
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="Guarded helper and systemd unit for A/B slot-success bring-up"
+url="https://example.invalid/nura-boot-slot"
+arch="aarch64 x86_64"
+license="Apache-2.0"
+makedepends="cmd:cc"
+source="
+	nura-mark-slot-successful.c
+	nura-mark-slot-successful.service
+"
+builddir="$srcdir"
+
+build() {
+	cc -O2 -Wall -Wextra -o nura-mark-slot-successful nura-mark-slot-successful.c
+}
+
+package() {
+	install -Dm755 "$builddir"/nura-mark-slot-successful \
+		"$pkgdir"/usr/libexec/nura/nura-mark-slot-successful
+	install -Dm644 "$srcdir"/nura-mark-slot-successful.service \
+		"$pkgdir"/usr/lib/systemd/system/nura-mark-slot-successful.service
+	install -d -m750 "$pkgdir"/var/backups
+}
