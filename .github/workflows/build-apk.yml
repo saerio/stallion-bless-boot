@@ -1,0 +1,106 @@
+name: Build Nura Boot Slot APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "nura-boot-slot/**"
+      - ".github/workflows/build-apk.yml"
+  pull_request:
+    paths:
+      - "nura-boot-slot/**"
+      - ".github/workflows/build-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare host artifact directory
+        run: |
+          mkdir -p artifacts
+          chmod 777 artifacts
+
+      - name: Stage abuild signing key from secret
+        env:
+          ABUILD_PRIV_KEY: ${{ secrets.ABUILD_PRIV_KEY }}
+          ABUILD_PUB_KEY: ${{ secrets.ABUILD_PUB_KEY }}
+          ABUILD_KEY_NAME: ${{ secrets.ABUILD_KEY_NAME }}
+        run: |
+          mkdir -p .abuild-key
+          test -n "$ABUILD_PRIV_KEY"
+          test -n "$ABUILD_PUB_KEY"
+          test -n "$ABUILD_KEY_NAME"
+
+          printf '%s\n' "$ABUILD_PRIV_KEY" > ".abuild-key/${ABUILD_KEY_NAME}"
+          printf '%s\n' "$ABUILD_PUB_KEY" > ".abuild-key/${ABUILD_KEY_NAME}.pub"
+          chmod 600 ".abuild-key/${ABUILD_KEY_NAME}"
+          chmod 644 ".abuild-key/${ABUILD_KEY_NAME}.pub"
+
+      - name: Build .apk in Alpine container
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/work:ro" \
+            -v "${{ github.workspace }}/.abuild-key:/key:ro" \
+            -v "${{ github.workspace }}/artifacts:/out" \
+            -w /src \
+            alpine:3.21 \
+            sh -eu -c '
+              apk add --no-cache alpine-sdk sudo musl-dev gcc
+
+              mkdir -p /src/pkg
+              cp -r /work/nura-boot-slot/. /src/pkg/
+              cd /src/pkg
+
+              adduser -D builder
+              addgroup builder abuild
+              echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+              chown -R builder:builder /src/pkg /out
+
+              KEY_FILE="$(find /key -maxdepth 1 -type f ! -name "*.pub" | head -n1)"
+              KEY_BASENAME="$(basename "$KEY_FILE")"
+              PUB_FILE="/key/${KEY_BASENAME}.pub"
+              test -n "$KEY_FILE"
+              test -f "$PUB_FILE"
+
+              mkdir -p /home/builder/.abuild
+              cp "$KEY_FILE" "/home/builder/.abuild/${KEY_BASENAME}"
+              cp "$PUB_FILE" "/home/builder/.abuild/${KEY_BASENAME}.pub"
+              cp "$PUB_FILE" "/etc/apk/keys/${KEY_BASENAME}.pub"
+              chown -R builder:builder /home/builder/.abuild
+              chmod 600 "/home/builder/.abuild/${KEY_BASENAME}"
+              chmod 644 "/home/builder/.abuild/${KEY_BASENAME}.pub" "/etc/apk/keys/${KEY_BASENAME}.pub"
+
+              printf "PACKAGER_PRIVKEY=\"/home/builder/.abuild/%s\"\n" "$KEY_BASENAME" \
+                > /home/builder/.abuild/abuild.conf
+              chown builder:builder /home/builder/.abuild/abuild.conf
+
+              su - builder -c "
+                cd /src/pkg
+                abuild checksum
+                abuild -r -P /out
+              "
+
+              find /out -type f -name "*.apk" -exec cp {} /out/ \;
+            '
+
+      - name: Clean up staged signing key
+        if: always()
+        run: rm -rf .abuild-key
+
+      - name: Verify package contents
+        run: |
+          find artifacts -type f -name "*.apk" -print -exec tar -ztvf {} \;
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nura-boot-slot-apk
+          path: artifacts/**/*.apk
+          retention-days: 14
