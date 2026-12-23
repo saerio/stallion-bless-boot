@@ -22,6 +22,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up QEMU for arm64
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
       - name: Prepare host artifact directory
         run: |
           mkdir -p artifacts
@@ -43,9 +48,10 @@ jobs:
           chmod 600 ".abuild-key/${ABUILD_KEY_NAME}"
           chmod 644 ".abuild-key/${ABUILD_KEY_NAME}.pub"
 
-      - name: Build .apk in Alpine container
+      - name: Build aarch64 .apk in Alpine container
         run: |
           docker run --rm \
+            --platform linux/arm64 \
             -v "${{ github.workspace }}:/work:ro" \
             -v "${{ github.workspace }}/.abuild-key:/key:ro" \
             -v "${{ github.workspace }}/artifacts:/out" \
@@ -101,6 +107,6 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: nura-boot-slot-apk
+          name: nura-boot-slot-apk-aarch64
           path: artifacts/**/*.apk
           retention-days: 14
